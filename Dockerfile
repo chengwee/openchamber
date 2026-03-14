@@ -1,10 +1,19 @@
 # syntax=docker/dockerfile:1
-FROM archlinux:latest AS base
+FROM ubuntu:24.04 AS base
 WORKDIR /app
 
-# Install build dependencies in base stage
-RUN pacman -Sy --noconfirm --needed bun  && \
-  pacman -Scc --noconfirm
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt update && apt install -y --no-install-recommends \
+  ca-certificates \
+  curl \
+  unzip \
+  && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/* \
+  && curl -fsSL https://github.com/oven-sh/bun/releases/latest/download/bun-linux-x64.zip -o /tmp/bun.zip \
+  && unzip /tmp/bun.zip -d /tmp \
+  && mv /tmp/bun-linux-x64/bun /usr/local/bin/bun \
+  && chmod +x /usr/local/bin/bun \
+  && rm -rf /tmp/bun.zip /tmp/bun-linux-x64
 
 FROM base AS deps
 WORKDIR /app
@@ -18,27 +27,36 @@ RUN bun install --frozen-lockfile --ignore-scripts
 FROM deps AS builder
 WORKDIR /app
 COPY . .
-RUN bun run build:web
+RUN DOCKER_BUILD=1 bun run build:web
 
 FROM base AS runtime
 
-RUN pacman -Sy --noconfirm --needed base-devel python openssh cloudflared git nodejs npm less && \
-  pacman -Scc --noconfirm
+RUN apt update && apt install -y --no-install-recommends \
+  build-essential \
+  ffmpeg \
+  git \
+  less \
+  nodejs \
+  npm \
+  openssh-client \
+  python3 \
+  && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/* \
+  && curl -fsSL https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -o /usr/local/bin/cloudflared \
+  && chmod +x /usr/local/bin/cloudflared
 
 ENV NODE_ENV=production
 
-# Create openchamber user
 RUN useradd -m -s /bin/bash openchamber
 
-# Switch to openchamber user
 USER openchamber
 
 ENV NPM_CONFIG_PREFIX=/home/openchamber/.npm-global
-ENV PATH=${NPM_CONFIG_PREFIX}/bin:${PATH}
+ENV PATH=/home/openchamber/.local/bin:/home/openchamber/.cargo/bin:${NPM_CONFIG_PREFIX}/bin:${PATH}
 
 RUN npm config set prefix /home/openchamber/.npm-global && mkdir -p /home/openchamber/.npm-global && \
   mkdir -p /home/openchamber/.local /home/openchamber/.config /home/openchamber/.ssh && \
-  npm install -g opencode-ai
+  npm install -g opencode-ai \
+  && curl -LsSf https://astral.sh/uv/install.sh | sh
 
 WORKDIR /home/openchamber
 COPY --from=deps /app/node_modules ./node_modules

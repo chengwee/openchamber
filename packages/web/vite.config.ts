@@ -99,6 +99,7 @@ export default defineConfig({
     outDir: path.resolve(__dirname, 'dist'),
     emptyOutDir: true,
     chunkSizeWarningLimit: 1200,
+    reportCompressedSize: process.env.DOCKER_BUILD !== '1',
     rollupOptions: {
       external: ['node:child_process', 'node:fs', 'node:path', 'node:url'],
       output: {
